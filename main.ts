@@ -6,9 +6,9 @@ import { join } from 'node:path';
 // Pure TypeScript (Node 22 erasable syntax), zero dependencies, 100% deterministic.
 // =============================================================================
 
-const GLOBAL_BUDGET = 140_000_000;
+const GLOBAL_BUDGET = 450_000_000;
 const D19_RESERVE = 2_000_000;
-const FS_DEPTH = 8;
+const FS_DEPTH = 10;
 const JOINT_CAP = 8;
 const SLTW_CAP = 6;
 const NUM_FS = 64430;
@@ -888,6 +888,8 @@ const c1Stk = new Int32Array(24), s1Stk = new Uint8Array(24), t1Stk = new Uint16
 const c2Stk = new Int32Array(24), s2Stk = new Uint8Array(24), t2Stk = new Uint16Array(24);
 const cpStk = new Uint16Array(24), twStk = new Uint16Array(24);
 const u4Stk = new Uint16Array(24), d4Stk = new Uint16Array(24), e4Stk = new Uint16Array(24);
+const oM = new Uint8Array(24 * 18), oCls = new Int32Array(24 * 18), oTw = new Uint16Array(24 * 18);
+const oH = new Uint8Array(24 * 18), oSs = new Uint8Array(24 * 18);
 
 let gWork = 0;
 let sWork = 0;
@@ -1086,9 +1088,11 @@ function dfsP1(fsCls: number, fsSym: number, twRep: number, rem: number, depth: 
   const nextRemTotal = (lim - sKB) - (depth + 1);
   const doJoint = sUseJoint && nextRemTotal <= JOINT_CAP;
   const mOff = row * 18, mLen = NEXT_LEN[row];
-
+  const cBase = depth * 18;
+  let cn = 0;
   for (let k = 0; k < mLen; k++) {
     sWork++;
+    if (sWork >= sCap) break;
     const m = NEXT_MOVES[mOff + k];
     const mc = SYM_MOVE[syB + m];
     const st = fsMove[fsB + mc];
@@ -1096,14 +1100,23 @@ function dfsP1(fsCls: number, fsSym: number, twRep: number, rem: number, depth: 
     if (rem1 <= 7 && prunFS[nCls] > rem1) continue;
     const ss = st & 15;
     const nTw = twMC[(mc * 16 + ss) * 2187 + twRep];
+    let h: number;
     if (rem1 <= FS_DEPTH) {
       if (rem1 <= SLTW_CAP) {
         const twE0 = twToSym16[nTw];
         if (prunSlTw[(twE0 >> 4) * 495 + sliceConj[FS_SLICE[nCls] * 16 + (twE0 & 15)]] > rem1) continue;
       }
-      if (fsTwPrun[nCls * 2187 + nTw] > rem1) continue;
+      h = fsTwPrun[nCls * 2187 + nTw];
+      if (h > rem1) continue;
+    } else {
+      h = prunFS[nCls];
     }
+    oM[cBase + cn] = m; oCls[cBase + cn] = nCls; oTw[cBase + cn] = nTw; oH[cBase + cn] = h; oSs[cBase + cn] = ss;
+    cn++;
+  }
 
+  for (let ci = 0; ci < cn; ci++) {
+    const m = oM[cBase + ci], nCls = oCls[cBase + ci], nTw = oTw[cBase + ci], ss = oSs[cBase + ci];
     p1Moves[depth] = m;
     if (sValidA1 > depth) sValidA1 = depth;
     if (sValidA2 > depth) sValidA2 = depth;
@@ -1352,6 +1365,7 @@ function solveAll(tasks: CubeTask[], globalBudget: number): void {
   const remS3 = (): number => Math.max(0, s3Cap - gWork);
 
   const d17Tiers: readonly [number, number, number, number, number][] = [
+    [17, 1, 13, 13, 10_000_000],
     [0, 3, 10, 10, 7_000_000],
     [2, 4, 9, 9, 7_000_000],
     [6, 2, 11, 11, 7_000_000],
@@ -1387,11 +1401,15 @@ function solveAll(tasks: CubeTask[], globalBudget: number): void {
       [4, 10, 20_000_000],
       [2, 12, 20_000_000],
     ];
-    for (const [kB, kA, bud] of m14) {
+    for (let ti = 0; ti < m14.length; ti++) {
+      const [kB, kA, bud] = m14[ti];
       if (remG() < 400_000) break;
+      const tiersLeft = m14.length - ti;
+      const share = Math.floor(remG() / tiersLeft);
+      const tierBud = Math.min(bud, share);
       for (const t of still19) {
         if (t.bestLen <= 18 || remG() < 400_000) continue;
-        runTier(t, 18, kB, kA, kA, Math.min(bud, remG()), true, true);
+        runTier(t, 18, kB, kA, kA, Math.min(tierBud, remG()), true, true);
       }
     }
   }
